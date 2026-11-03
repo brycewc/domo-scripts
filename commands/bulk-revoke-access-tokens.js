@@ -132,8 +132,8 @@ async function findDeletedOwners(tokens) {
 		}
 
 		for (const user of users) {
-			if (user && user.userActive === false && user.id != null) {
-				deleted.set(String(user.id), user.displayName || null);
+			if (user && user.userActive === false && user.userId != null) {
+				deleted.set(String(user.userId), user.displayName || null);
 			}
 		}
 
