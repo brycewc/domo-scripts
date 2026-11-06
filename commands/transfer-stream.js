@@ -104,10 +104,30 @@ const SYSTEM_FIELDS = [
 	'inactiveScheduleCode'
 ];
 
+const isWebform = (stream) => Boolean(stream.dataProvider && stream.dataProvider.key === 'webform');
+
+async function copyWebformData(sourceApi, targetApi, sourceDatasetId, targetStreamId, name) {
+	const grid = await sourceApi.get(`/data/v2/webforms/${sourceDatasetId}/grid`);
+	const rows = grid.data || [];
+	await targetApi.put(`/data/v2/webforms/${targetStreamId}`, {
+		cloudId: null,
+		columns: grid.headers || [],
+		name,
+		rows
+	});
+	return rows.length;
+}
+
 async function buildCreateBody(source, mapping, options) {
 	const { datasetNameOverride, allowPrompt, sourceLabel, targetLabel } = options;
 	const body = JSON.parse(JSON.stringify(source));
 	for (const field of SYSTEM_FIELDS) delete body[field];
+	// Connectors derive their schema; a webform has none to derive, so the create must carry it.
+	if (isWebform(source) && source.schemaDefinition) {
+		body.schemaDefinition = {
+			columns: (source.schemaDefinition.columns || []).map(({ name, type }) => ({ name, type }))
+		};
+	}
 
 	if (body.dataProvider) {
 		body.dataProvider = {
@@ -260,6 +280,25 @@ async function main() {
 		// The create may have succeeded before the failure that put this stream in the retry set.
 		const existingTargetId = retrySource ? idMapping.translate(mapping, 'streams', sourceStreamId) : null;
 		if (existingTargetId != null) {
+			try {
+				const source = await sourceApi.get(`/data/v1/streams/${sourceStreamId}?fields=all`);
+				if (isWebform(source)) {
+					const target = await targetApi.get(`/data/v1/streams/${existingTargetId}?fields=all`);
+					const targetGrid = await targetApi.get(`/data/v2/webforms/${target.dataSource.id}/grid`);
+					if (!(targetGrid.data || []).length) {
+						const webformRows = await copyWebformData(sourceApi, targetApi, source.dataSource.id, existingTargetId, target.dataSource.name);
+						console.log(`  ✓ Stream ${existingTargetId} already existed; copied ${webformRows} webform row(s) into it`);
+						logger.addResult({ sourceStreamId, targetStreamId: existingTargetId, webformRows, status: 'created', reason: 'webform-rows-only' });
+						createdCount++;
+						continue;
+					}
+				}
+			} catch (err) {
+				console.error(`  ✗ ${err.message}`);
+				logger.addResult({ sourceStreamId, targetStreamId: existingTargetId, status: 'error', error: err.message });
+				errorCount++;
+				continue;
+			}
 			console.log(`  Skipped: already transferred as stream ${existingTargetId} (per ${mapping.file})`);
 			logger.addResult({
 				sourceStreamId,
@@ -340,6 +379,12 @@ async function main() {
 			// Saved per stream so an interrupted run still records what it created.
 			idMapping.saveMapping(mapping);
 
+			let webformRows;
+			if (isWebform(source)) {
+				webformRows = await copyWebformData(sourceApi, targetApi, sourceDatasetId, newStream.id, body.dataSource.name);
+				console.log(`  ✓ Copied ${webformRows} webform row(s)`);
+			}
+
 			logger.addResult({
 				sourceStreamId,
 				targetStreamId: newStream.id,
@@ -347,6 +392,7 @@ async function main() {
 				targetDatasetId: newDatasetId,
 				datasetName: body.dataSource.name,
 				domainRewrites: rewriteCount,
+				webformRows,
 				status: 'created'
 			});
 			if (debugMode) logger.writeDebugLog(sourceStreamId, { source, body, newStream, rewriteCount });
