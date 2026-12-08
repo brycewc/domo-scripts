@@ -45,7 +45,6 @@ async function createUpload(datasetId, action = 'REPLACE') {
 		headers: jsonHeaders,
 		body: JSON.stringify({
 			action,
-			appendId: 'latest',
 			message: "Beginning upload by uploadDataset command"
 		})
 	});
@@ -90,7 +89,6 @@ async function commitUpload(datasetId, uploadId, action) {
 		body: JSON.stringify({
 			action,
 			index: 'false',
-			appendId: 'latest',
 			message: "Committing upload by uploadDataset command"
 		})
 	});
@@ -110,7 +108,7 @@ async function indexDataset(datasetId, action) {
 	const response = await fetch(url, {
 		method: 'POST',
 		headers: jsonHeaders,
-		body: JSON.stringify({ action, index: 'true', appendId: 'latest' })
+		body: JSON.stringify({ action, index: 'true' })
 	});
 
 	if (!response.ok) {
