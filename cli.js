@@ -25,6 +25,8 @@ const commands = {
 	'build-activity-log-type-map': './commands/build-activity-log-type-map',
 	'check-credentials': './commands/check-credentials',
 	'clear-logs': './commands/clear-logs',
+	'clone-dataflow': './commands/clone-dataflow',
+	'clone-stream': './commands/clone-stream',
 	'copy-permissions': './commands/copy-permissions',
 	'delete-dashboard-tree': './commands/delete-dashboard-tree',
 	'delete-unused-beast-modes': './commands/delete-unused-beast-modes',

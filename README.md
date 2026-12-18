@@ -89,7 +89,17 @@ node cli.js transfer-stream --source-env prod --target-env sandbox --stream-id 1
 node cli.js transfer-stream --source-env prod --target-env sandbox --file streams.csv --dry-run
 ```
 
-Each transfer records old→new IDs in `id-mappings/<source>_to_<target>.json` (also git-ignored), so multiple instance pairs can coexist (`prod_to_sandbox.json`, `prod_to_dev.json`, etc.). Some kinds — accounts, users, providers — must be pre-populated by hand before transferring assets that reference them; commands abort with a clear error if a required mapping is missing.
+Each transfer records old→new IDs in `id-mappings/<source>_to_<target>.json` (also git-ignored), so multiple instance pairs can coexist (`prod_to_sandbox.json`, `prod_to_dev.json`, etc.). Some kinds (accounts, users, providers) must be pre-populated by hand before transferring assets that reference them; commands abort with a clear error if a required mapping is missing.
+
+### Cloning Within One Instance
+
+`clone-stream` and `clone-dataflow` build a parallel copy of a pipeline in the same instance, for example one that reads Salesforce and NetSuite sandboxes instead of prod. Both take `--mapping <name>` and share `id-mappings/<instance>_to_<name>.json`: put the prod-to-sandbox account IDs under `accounts`, clone the source streams, then clone the dataflows from the top of the pipeline down. Each clone reads the clone of every input that has one and the original dataset otherwise.
+
+```bash
+node cli.js clone-stream --mapping netsuite-sandbox --stream-ids 20451,82138 --name-prefix "SANDBOX | "
+node cli.js clone-dataflow --mapping netsuite-sandbox --dataflow-ids 16471,18007 --name-prefix "SANDBOX | " --paused
+node cli.js clone-dataflow --mapping netsuite-sandbox --dataflow-ids 16471,18007 --relink --unpause
+```
 
 ## Usage
 
@@ -151,6 +161,8 @@ node cli.js bulk-update-stream-schedules --file "streams.csv" --filter-column "s
 | `bulk-update-users` | Bulk update user attributes from a CSV via PATCH (one row per user) |
 | `check-credentials` | Validate the configured API credentials against the selected instance |
 | `clear-logs` | Delete log files under `logs/`, keeping dry-run plans and retryable run logs unless `--include-plans` (supports `--dry-run` and `--command` filter) |
+| `clone-dataflow` | Clone dataflows within one instance (e.g. into a sandbox copy of a pipeline), repointing every input that has a mapped clone and always creating new output datasets; `--relink` rebuilds existing clones with the current mapping, for dataflows that read each other in a cycle |
+| `clone-stream` | Clone streams within one instance with a different account (e.g. prod credentials to sandbox credentials), rewriting mapped dataset IDs in the stream body so a cloned writeback reads its cloned input; IDs go to `id-mappings/<instance>_to_<mapping>.json` |
 | `copy-permissions` | Copy the user/group sharing of one account or dataset (`--type account\|dataset`) onto one or more targets of the same type, either adding to existing access (`--mode add`, default, never lowers anyone) or replacing it (`--mode replace`, removes users/groups not on the source but always keeps target owners) |
 | `delete-dashboard-tree` | Delete a dashboard and every subdashboard beneath it, deepest first (cards on the pages are left in place); `--dry-run` previews the tree and `--from-dry-run` deletes exactly that list |
 | `delete-unused-beast-modes` | Find and bulk-delete beast modes with no active links (not used in any card or view), optionally filtered by owner, dataset, or creation date; variables excluded unless `--include-variables`, archived beast modes unless `--include-archived` |
@@ -217,7 +229,8 @@ domo-scripts/
 │   ├── csv.js          # CSV parsing with optional filtering
 │   ├── input.js        # Resolve IDs from CSV/flags
 │   ├── log.js          # Debug and run log utilities
-│   └── plan.js         # Loads dry-run plans and run logs for --from-dry-run / --retry-errors
+│   ├── plan.js         # Loads dry-run plans and run logs for --from-dry-run / --retry-errors
+│   └── streams.js      # Builds stream create bodies and copies webform rows (transfer-stream, clone-stream)
 ├── commands/           # One file per command (29 total)
 ├── logs/               # Generated run/debug logs (git-ignored)
 ├── .env                # Your credentials (git-ignored)

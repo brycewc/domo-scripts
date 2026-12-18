@@ -25,7 +25,10 @@ const {
 	confirmSource,
 	showHelp,
 	idMapping,
-	rewriteDomain
+	rewriteDomain,
+	buildStreamCreateBody,
+	copyWebformData,
+	isWebform
 } = require('../lib');
 
 const COMMAND = 'transfer-stream';
@@ -86,56 +89,9 @@ Account translation:
   saved into the mapping file for future runs. Pass --no-prompt to skip
   unmapped streams instead.`;
 
-const SYSTEM_FIELDS = [
-	'id',
-	'valid',
-	'invalidExecutionId',
-	'accounts',
-	'accountTemplate',
-	'schemaDefinition',
-	'lastExecution',
-	'lastSuccessfulExecution',
-	'currentExecution',
-	'currentExecutionState',
-	'createdAt',
-	'createdBy',
-	'modifiedAt',
-	'modifiedBy',
-	'inactiveScheduleCode'
-];
-
-const isWebform = (stream) => Boolean(stream.dataProvider && stream.dataProvider.key === 'webform');
-
-async function copyWebformData(sourceApi, targetApi, sourceDatasetId, targetStreamId, name) {
-	const grid = await sourceApi.get(`/data/v2/webforms/${sourceDatasetId}/grid`);
-	const rows = grid.data || [];
-	await targetApi.put(`/data/v2/webforms/${targetStreamId}`, {
-		cloudId: null,
-		columns: grid.headers || [],
-		name,
-		rows
-	});
-	return rows.length;
-}
-
 async function buildCreateBody(source, mapping, options) {
 	const { datasetNameOverride, allowPrompt, sourceLabel, targetLabel } = options;
-	const body = JSON.parse(JSON.stringify(source));
-	for (const field of SYSTEM_FIELDS) delete body[field];
-	// Connectors derive their schema; a webform has none to derive, so the create must carry it.
-	if (isWebform(source) && source.schemaDefinition) {
-		body.schemaDefinition = {
-			columns: (source.schemaDefinition.columns || []).map(({ name, type }) => ({ name, type }))
-		};
-	}
-
-	if (body.dataProvider) {
-		body.dataProvider = {
-			id: body.dataProvider.id,
-			key: body.dataProvider.key
-		};
-	}
-
+	let accountId = null;
 	if (source.account && source.account.id != null) {
 		let newAccountId;
 		if (allowPrompt) {
@@ -154,20 +110,12 @@ async function buildCreateBody(source, mapping, options) {
 			err.code = 'MISSING_ACCOUNT_MAPPING';
 			throw err;
 		}
-		body.account = { id: newAccountId };
-	} else {
-		delete body.account;
+		accountId = newAccountId;
 	}
 
 	const datasetName =
 		datasetNameOverride || (source.dataSource && source.dataSource.name) || `Stream ${source.id}`;
-	body.dataSource = { name: datasetName, description: '' };
-
-	if (Array.isArray(body.configuration)) {
-		for (const entry of body.configuration) delete entry.streamId;
-	}
-
-	return body;
+	return buildStreamCreateBody(source, { accountId, datasetName });
 }
 
 async function main() {
